@@ -8,7 +8,7 @@ Short version: a lot. Claude (through Claude Code) wrote nearly all of the code,
 
 **Claude:** the database rules, the web pages, the graphics, the build, the tests, the sample questions, and suggestions along the way, some good and some not.
 
-**Tools:** Claude Code for the building. A built-in browser it could drive to play the game and take screenshots. Web search for a few facts. There is no AI in the game itself: nothing is generated while you play.
+**Tools:** Claude Code for the building. A built-in browser it could drive to play the game and take screenshots. Web search for a few facts. Claude also made the launch video with code: the planet, characters and screens in it are the real game's, and the music is an old carol played on the game's own bell sound. There is no AI in the game itself: nothing is generated while you play.
 
 ## When it was wrong
 

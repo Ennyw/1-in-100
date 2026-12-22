@@ -4,7 +4,9 @@
 
 ### [Play it now](https://1in100.vercel.app)
 
-![The front page: pick the world game or the Christmas quiz](docs/home.jpg)
+[![Launch video: the family gathers round the TV, and the planet turns into the answers](docs/launch.webp)](docs/launch.mp4)
+
+[Watch it with sound](docs/launch.mp4)
 
 ## Why it exists
 
@@ -15,6 +17,8 @@ So the TV asks the questions, and the phones everyone is already holding become 
 Then there's the version for people who want to prove something: 100 seats, 11 questions, one wrong answer and you're out. It starts with something 90% of people should know and ends with something only 1% should. Last one standing puts points on the board for their country.
 
 ## Two games
+
+![The front page: pick the world game or the Christmas quiz](docs/home.jpg)
 
 |                  | Christmas quiz (at home)                                                                     | World game (online)     |
 | ---------------- | -------------------------------------------------------------------------------------------- | ----------------------- |
