@@ -4,9 +4,9 @@
 
 ### [Play it now](https://1in100.vercel.app)
 
-[![Launch video: the family gathers round the TV, and the planet turns into the answers](docs/launch.webp)](docs/launch.mp4)
+[![Launch video: the family gathers round the TV, and the planet turns into the answers](docs/launch.webp)](https://1in100.vercel.app)
 
-[Watch it with sound](docs/launch.mp4)
+[Download it with sound](https://github.com/Ennyw/1-in-100/raw/main/docs/launch.mp4)
 
 ## Why it exists
 
