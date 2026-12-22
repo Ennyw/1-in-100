@@ -1,0 +1,11 @@
+dist
+.local
+secret
+private
+public
+package-lock.json
+questions
+src/data
+src/planet/map.txt
+src/*/index.html
+db

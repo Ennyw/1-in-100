@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.local/
+# the answers to the live game, and anything built from them
+private/
+secret/
+salts.json
+*.secret.*
+.env*
+!.env.example
+.vercel/

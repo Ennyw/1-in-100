@@ -1,0 +1,26 @@
+{
+  "name": "1-in-100",
+  "version": "1.0.0",
+  "description": "A quiz where every question is harder than the last. Play the world online, or put it on the TV and answer on your phones.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/local.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "format": "prettier --write .",
+    "check": "prettier --check ."
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4"
+  },
+  "devDependencies": {
+    "acorn": "^8.14.0",
+    "jsqr": "^1.4.0",
+    "prettier": "^3.4.0"
+  }
+}
