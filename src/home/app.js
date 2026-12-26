@@ -2231,6 +2231,101 @@
     } // some browsers won't export a canvas with a drawn flag; then leave it off
   }
 
+  // The colour a country's players wear on the mountain: the one from its flag, or a steady pick if we don't have it.
+  function wears(name) {
+    const punch = (h) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      return Math.max(r, g, b) - Math.min(r, g, b);
+    };
+    const n = [...String(name)].reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) >>> 0, 7),
+      own = (FL[name] || []).slice(3, 6).filter((h) => /^#[0-9a-f]{6}$/i.test(h) && punch(h) > 60),
+      any = ["#e4476b", "#2fae66", "#ff8a3d", "#a56bff", "#25b5c9", "#f0f3ff"];
+    return own.length ? own[n % own.length] : any[n % any.length];
+  }
+  // The mountain on the result page: plays once when it's seen, and can be kept as a video.
+  function showClimb(all, place, share, seed) {
+    const cv = $("climb"),
+      game = G,
+      hold = () => {
+        if (G === game && G) G.paused = true;
+        stopAuto();
+      };
+    let show;
+    const make = () => {
+      show = climb(cv, {
+        all,
+        me: myName(),
+        place: place + ord(place),
+        levels: LV,
+        colours: wears,
+        rand: rngFrom(seed), // the same climb each time you look
+        site: SITE.replace(/^https?:\/\//, ""),
+      });
+      show.still();
+    };
+    make();
+    Promise.all(
+      ['900 40px "Archivo"', '700 30px "Inter Tight"', '800 30px "Inter Tight"'].map((f) => document.fonts.load(f))
+    )
+      .then(() => !playing && cv.isConnected && show.still())
+      .catch(() => {});
+    let playing = false;
+    const run = async (film) => {
+      if (playing) return null;
+      playing = true;
+      $("clp").disabled = $("clv").disabled = true;
+      try {
+        return await (film ? show.record() : show.play());
+      } finally {
+        playing = false;
+        if (cv.isConnected) $("clp").disabled = $("clv").disabled = false;
+      }
+    };
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && window.IntersectionObserver) {
+      const seen = new IntersectionObserver(
+        (e) => {
+          if (!e.some((x) => x.isIntersecting)) return;
+          seen.disconnect();
+          run();
+        },
+        { threshold: 0.45 }
+      );
+      seen.observe(cv);
+    }
+    $("clp").onclick = () => {
+      hold();
+      run();
+    };
+    if (!show.canRecord) return;
+    $("clv").hidden = false;
+    let film = null; // made on the first tap; phones only open their share sheet on a tap, so sharing it is a second one
+    $("clv").onclick = async () => {
+      hold();
+      if (film) {
+        if (navigator.canShare && navigator.canShare({ files: [film] }))
+          return navigator.share({ files: [film], text: share }).catch(() => {});
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(film);
+        a.download = film.name;
+        a.click();
+        return setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      const say = (t) => cv.isConnected && ($("clm").textContent = t);
+      say(`Filming it. Keep this page open for ${Math.ceil(show.length / 1000)} seconds.`);
+      try {
+        film = await run(true);
+      } catch {}
+      say(
+        film
+          ? "Your video is ready. No questions or answers in it."
+          : "This browser couldn’t make the video. You can record your screen instead."
+      );
+      if (film && cv.isConnected)
+        $("clv").textContent =
+          navigator.canShare && navigator.canShare({ files: [film] }) ? "Share the video" : "Save the video";
+    };
+  }
+
   async function result() {
     app.innerHTML = `<div class="duel">${HOLE}<div class="lobbyroom"><div class="big">Counting the room…</div></div></div>`;
     let f = null;
@@ -2297,9 +2392,9 @@
   ${vs ? `<p class="vsres ${vsOut}">${vsOut === "win" ? `<svg class="pic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v6a5 5 0 0 1-10 0zM7 6H3.500q0 5 4 5.500M17 6h3.500q0 5-4 5.500M12 15v4M8 20.500h8"/></svg>You beat ${esc(vsName)}! They ${reachTxt(vs.cleared)}.` : vsOut === "tie" ? `You tied with ${esc(vsName)}. You both ${reachTxt(reached)}.` : `${esc(vsName)} wins this one. They ${reachTxt(vs.cleared)}. Rematch?`}</p>` : ""}
   ${top ? `<p class="vsres win">You’re in the 1 in 100 club. Your name is on the wall on the home page.</p>` : ""}
   <p class="riv" id="riv"></p></div>${HOLE}
-  <section><h2>How the room fell</h2><p class="sub">Players still in after each question.</p>
-    <div class="chart" role="img" aria-label="Players left after each question: ${survivors.join(", ")}">${survivors.map((n, k) => `<div class="${k === Math.min(reached, LV.length - 1) ? "you" : ""}"><span class="n">${n}</span><i style="height:${Math.max(1, (100 * n) / N)}%"></i></div>`).join("")}</div>
-    <div class="chartx">${LV.map((l) => `<span>${l}%</span>`).join("")}</div></section>
+  <section class="climb"><h2>How far everyone got</h2><p class="sub">Each step is a question. Everyone climbs until they get one wrong.</p>
+    <canvas id="climb" role="img" aria-label="Players still in after each question: ${survivors.join(", ")}"></canvas>
+    <div class="acts"><button class="btn2" id="clp">Play it again</button><button class="btn2 pri" id="clv" hidden>Save it as a video</button></div><p class="note" id="clm" role="status"></p></section>
   ${
     f.real.length > 1
       ? `<section><h2>Real players in this room</h2><div class="tbl">${f.real
@@ -2334,6 +2429,11 @@
   <div class="acts"><button class="btn2 pri" id="shimg" hidden>Share my result picture</button><a class="btn2" id="dl" hidden download="1in100-result.jpg">Save my result picture</a><button class="btn2" id="chal">Challenge a friend</button><a class="btn2 pri xpost" id="xp" href="https://x.com/intent/post?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">Post my result on X</a><button class="btn2" id="again">Play the next room</button><button class="btn2" id="cp">Copy result</button><button class="btn2" id="home">World table</button></div><p class="note" id="cpm" style="text-align:center"></p>
   <pre class="share" id="sh" hidden>${esc(share)}</pre></div>`;
     world("result", all, null, N, top);
+    try {
+      showClimb(all, place, share, f.seed);
+    } catch {
+      document.querySelector(".climb")?.remove(); // it's an extra: the result must show without it
+    }
     $("again").onclick = () => nextRoom();
     $("home").onclick = () => lobby();
     $("chal").onclick = async () => {

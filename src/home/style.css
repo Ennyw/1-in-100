@@ -434,46 +434,19 @@ h2 {
 .result .big.win {
   color: var(--gold);
 }
-.chart {
-  display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
-  gap: 6px;
-  align-items: end;
-  height: 170px;
-  margin: 8px 0 4px;
-  padding: 0 2px;
-}
-.chart div {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  height: 100%;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 700;
-}
-.chart i {
+.climb canvas {
   display: block;
-  background: var(--blue2);
-  border-radius: 6px 6px 2px 2px;
-  min-height: 2px;
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 4 / 5;
+  margin: 12px auto 0;
+  border-radius: 22px;
 }
-.chart div.you i {
-  background: var(--hot);
+.climb .acts {
+  margin-top: 14px;
 }
-.chart .n {
-  margin-bottom: 4px;
-}
-.chartx {
-  display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
-  gap: 6px;
-  font:
-    800 12px Archivo,
-    sans-serif;
-  color: var(--soft);
+.climb .note {
   text-align: center;
-  padding: 0 2px;
 }
 .tbl {
   display: grid;
@@ -660,13 +633,6 @@ main a {
   }
   .tr .hide {
     display: none;
-  }
-  .chart,
-  .chartx {
-    gap: 3px;
-  }
-  .chart .n {
-    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1534,8 +1500,7 @@ footer {
   background: #fff;
   color: #00226f;
 }
-.sbar i,
-.chart i {
+.sbar i {
   background: rgba(190, 210, 255, 0.6);
 }
 /* play */
@@ -1657,9 +1622,6 @@ footer {
 .result + .hole {
   flex: none;
   height: clamp(260px, 44vh, 480px);
-}
-.chart div.you i {
-  background: var(--hot);
 }
 .btn2 {
   background: rgba(255, 255, 255, 0.12);

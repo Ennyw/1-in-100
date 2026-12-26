@@ -135,7 +135,7 @@ export function build({
 
   const files = {
     "dist/index.html": page("home", {
-      "/*SHARED*/": plan + read("src/shared/sha256.js"),
+      "/*SHARED*/": plan + read("src/shared/sha256.js") + read("src/home/climb.js"),
       __SEAL__: seal,
       __BANK__: bank,
     }),
