@@ -246,6 +246,11 @@ button:disabled {
   font-size: 3vh;
   border-radius: 2vh;
 }
+.tv button.chip {
+  padding: 1vh 2.4vh;
+  border-radius: 5vh;
+  font-size: inherit;
+}
 .tv .lob {
   grid-template-columns: 1.15fr 1fr;
   grid-template-rows: auto 1fr;
@@ -941,6 +946,29 @@ button:disabled {
 }
 [hidden] {
   display: none !important;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+#net {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  padding: 10px 16px;
+  background: #ffd23f;
+  color: #0a1440;
+  font-weight: 700;
+  text-align: center;
+}
+.tv #net {
+  font-size: 3vh;
 }
 .tv .ready {
   grid-column: 1/-1;

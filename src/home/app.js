@@ -18,10 +18,12 @@
         /[&<>"']/g,
         (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
       );
-  const sha = async (s) =>
-    [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
+  const sha = async (s) => {
+    if (!crypto.subtle) return sha256(s); // http on the home network
+    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
       .map((x) => x.toString(16).padStart(2, "0"))
       .join("");
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- flags ----------
@@ -1001,12 +1003,23 @@
   // ---------- server ----------
   let off = 0; // server clock minus this device's clock
   const now = () => Date.now() + off;
-  async function api(fn, args = {}) {
+  // On bad wifi a request can hang for minutes, so it gets a time limit
+  async function api(fn, args = {}, limit = 6000) {
+    const stop = new AbortController(),
+      timer = setTimeout(() => stop.abort(), limit);
+    try {
+      return await call(fn, args, stop.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function call(fn, args, signal) {
     const t0 = Date.now(),
       r = await fetch(`${API}/rest/v1/rpc/${fn}`, {
         method: "POST",
         headers: { apikey: KEY, "Content-Type": "application/json" },
         body: JSON.stringify(args),
+        signal,
       });
     const t1 = Date.now();
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `server said ${r.status}`);
@@ -1261,6 +1274,9 @@
     "wanker",
     "kkk",
   ]);
+  // real names and places that happen to contain a rude word
+  const NFINE =
+    /\b(scunthorpe|penistone|lightwater|badminton|milford|atwater|saltwater|sweetwater|nightwatch|shittu|kunta|harshit|akshit|lakshit|rakshit|dikshit|dixshit|yoshit|toshit|hoshit|hitoshit|takeshit|matsushit|yamashit|kinoshit|morishit|miyashit|fukud|fukui|fukum|fukun|fukuo|fukush|fukuy|fukaz|fukas|siriporn|somporn|supaporn|pornthip|pornchai|pornpim)/g;
   const tr = (s, a, b) =>
     [...s]
       .map((ch) => {
@@ -1280,7 +1296,7 @@
     let m = tr(s.toLowerCase(), "àáâäãåāèéêëēìíîïīòóôöõøōùúûüūñçýÿ", "aaaaaaaeeeeeiiiiiooooooouuuuuncyy");
     m = tr(m, "аеорсухікмтвнз", "aeopcyxikmtbh3");
     m = tr(m, "0134578", "oieastb");
-    const j = m.replace(/[^a-z]/g, ""),
+    const j = m.replace(NFINE, " ").replace(/[^a-z]/g, ""),
       c = sq(j);
     if (
       NSUB.some((t) => j.includes(t) || (t === sq(t) && c.includes(t))) ||
@@ -1491,7 +1507,7 @@
     <div class="steps" aria-label="The eleven questions">${LV.map((l) => `<span>${l}%</span>`).join("")}</div></div>
   <form class="panel" id="lf">${saved.vs ? `<div class="vsban" id="vsb"><span class="fl">${flag(saved.vs.c)}</span><p><b>${esc(nameOf(saved.vs.nm) || "A friend")}</b> from ${esc(saved.vs.c)} ${reachTxt(saved.vs.cleared)}. Can you beat them? Join a room to take them on.</p><button type="button" id="vsx" aria-label="Dismiss the challenge">×</button></div>` : ""}<label for="cty">Play for</label><div class="row2"><div class="fl" id="myfl">${flag(country)}</div>
     <select id="cty" required><option value="">Choose your country</option>${COUNTRIES.map((c) => `<option${c === country ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-    <label for="nmi">Your name</label><div class="row2 nmrow"><span id="pcs">${PIECE(myName())}</span><input id="nmi" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(myName())}" aria-describedby="nme"><button type="button" class="btn2 nms" id="nms" aria-label="Pick a random name">Shuffle</button></div><p class="note nerr" id="nme" role="alert"></p>
+    <label for="nmi">Your name</label><div class="row2 nmrow"><span id="pcs">${PIECE(myName())}</span><input id="nmi" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="${esc(myName())}" aria-describedby="nme"><button type="button" class="btn2 nms" id="nms" aria-label="Shuffle: pick a random name">Shuffle</button></div><p class="note nerr" id="nme" role="alert"></p>
     <button class="go" id="go"${country ? "" : " disabled"}>Join the next room</button>
     ${guess && country === guess.country ? `<p class="note" id="gn">We picked ${esc(guess.country)} from your device’s ${guess.how}. Change it above if that’s wrong.</p>` : ""}
     <p class="note">A new room starts every 30 seconds. 11 questions, 12 seconds each, under four minutes in all.</p></form></div></div>`
@@ -1995,7 +2011,7 @@
       watching = G.out !== null;
     app.innerHTML = `<div class="duel ask">${ladder(k, false)}<div class="room"><span><b id="nin">${G.lastIn ?? G.room_info.n_real + Math.max(0, ROOM - G.room_info.n_real)}</b> still in</span><span class="me">${PIECE(myName())}<span class="fl">${flag(G.me)}</span>${esc(myName() || G.me)}</span><span class="who">${whoLine(G.room_info.n_real)}</span></div>${vsStrip()}${HOLE}<div class="side"><div class="bar"><span id="tb"></span></div>
   <div class="qbox"><div class="lvl">The ${lv}% question<small>Set so about ${lv}% of people would get it right · ${CAT[cat]}</small></div>${watching ? `<span class="watch">You’re out · watching</span> <button class="btn2 leave" id="lv">Leave</button>` : ""}<h3>${esc(text)}</h3>${spec ? `<div class="flag">${drawFlag(spec[0], spec[1], spec[2], spec[3], "the flag in this question")}</div>` : ""}</div>
-  <div class="opts">${opts.map((o, j) => `<button class="opt" data-k="${j}"${watching ? " disabled" : ""}>${esc(o)}</button>`).join("")}</div><div class="status" id="st"></div><div class="outs" id="os"></div><div class="sealok" id="sk"></div></div></div>`;
+  <div class="opts" data-q="${k}">${opts.map((o, j) => `<button class="opt" data-k="${j}"${watching ? " disabled" : ""}>${esc(o)}</button>`).join("")}</div><div class="status" id="st" role="status"></div><div class="outs" id="os"></div><div class="sealok" id="sk"></div></div></div>`;
     world("ask", k, LV.length, !!spec);
     if (watching) {
       $("lv").onclick = () => leaveRoom();
@@ -2006,28 +2022,51 @@
         (b.onclick = async () => {
           app.querySelectorAll(".opt").forEach((x) => (x.disabled = true));
           b.classList.add("mine");
-          $("st").textContent = "Locked in";
-          try {
-            const a = await api("wp_answer", {
-              p_player: G.player,
-              p_token: saved.token,
-              p_k: k,
-              p_pick: +b.dataset.k,
-            });
-            if (a.ok) {
-              G.mine[k] = [+b.dataset.k, a.ms];
-              save();
-              $("st").textContent = `Locked in at ${(a.ms / 1000).toFixed(1)}s. Waiting for the room…`;
-            } else
-              $("st").textContent =
-                a.why === "closed" ? "Too late: the question had closed" : "That answer didn’t count";
-          } catch (e) {
-            $("st").textContent = "Your answer didn’t reach the server. Check your connection.";
+          const g = G,
+            pick = +b.dataset.k,
+            tell = (t) => G === g && G.reveals[k] === undefined && $("st") && ($("st").textContent = t);
+          tell("Sending your answer…");
+          // One lost message must not knock anyone out, so keep trying until the question closes. The server only
+          // ever counts the first answer to arrive.
+          for (let tries = 1; G === g; tries++) {
+            let a = null;
+            try {
+              a = await api("wp_answer", { p_player: g.player, p_token: saved.token, p_k: k, p_pick: pick }, 3000);
+            } catch {
+              tell("Bad connection. Still sending your answer…");
+            }
+            if (a && (a.ok || a.why === "already")) {
+              // "already": an earlier try did arrive and only its reply was lost
+              g.mine[k] = [a.pick ?? pick, a.ms ?? 0];
+              if (G === g) save();
+              app
+                .querySelectorAll(".ask .opt")
+                .forEach(
+                  (x) =>
+                    G === g && x.closest(`[data-q="${k}"]`) && x.classList.toggle("mine", +x.dataset.k === g.mine[k][0])
+                );
+              tell(
+                a.ms
+                  ? `Locked in at ${(a.ms / 1000).toFixed(1)}s. Waiting for the room…`
+                  : "Locked in. Waiting for the room…"
+              );
+              return;
+            }
+            if (a) return tell(a.why === "closed" ? "Too late: the question had closed" : "That answer didn’t count");
+            if (now() > openAt(k) + QSECS * 1000 + 800)
+              return tell("Your answer didn’t reach the server. Check your connection.");
+            await sleep(Math.min(300 * tries, 1000));
           }
         })
     );
     if (!TOUCH) app.querySelector(".opt").focus();
   }
+  // A to D or 1 to 4 pick an answer
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[a-d1-4]$/i.test(e.key || "")) return;
+    const i = "abcd".includes(e.key.toLowerCase()) ? "abcd".indexOf(e.key.toLowerCase()) : +e.key - 1;
+    app.querySelectorAll(".ask .opt")[i]?.click(); // a disabled button ignores this
+  });
   async function reveal(k) {
     document.body.classList.remove("qopen");
     app.querySelectorAll(".opt").forEach((x) => (x.disabled = true));
@@ -2039,6 +2078,15 @@
       if (!r?.ready) await sleep(500);
     }
     if (!r?.ready || !$("st")) return;
+    if (G.out === null && !G.mine[k]) {
+      // No answer on record here, but one may have arrived and its reply been lost (or the page reloaded). The question
+      // has closed, so asking can't add an answer: it only says what the server already has.
+      try {
+        const a = await api("wp_answer", { p_player: G.player, p_token: saved.token, p_k: k, p_pick: 0 }, 2500);
+        if (a.why === "already" && a.pick != null) G.mine[k] = [a.pick, a.ms ?? 0];
+      } catch {}
+      if (!$("st")) return;
+    }
     G.reveals[k] = r;
     const { q, opts } = G.qs[k],
       mine = G.mine[k],
@@ -2265,6 +2313,13 @@
           .join("")}</div></section>`
       : ""
   }
+  <section><h2>The questions</h2><p class="sub">All eleven, with the answers. Think one is wrong or unfair? <a href="https://github.com/Ennyw/1-in-100/issues/new" target="_blank" rel="noopener">Tell us</a>.</p><ol class="qs">${f.qids
+    .map((id, k) => {
+      const mine = G.mine[k]?.[0],
+        right = f.keys[k].right;
+      return `<li><span class="ql">${LV[k]}%</span><div><b>${esc(BYID[id][3])}</b>${BYID[id][4] ? `<span class="fl">${drawFlag(...[0, 1, 2, 3].map((i) => BYID[id][4][i]), "the flag in this question")}</span>` : ""}<p>${esc(f.keys[k].answer)}${mine == null ? "" : mine === right ? ` <span class="qy">✓ you got it</span>` : ` <span class="qn">✕ you said ${esc(f.opts[k][mine])}</span>`}</p></div></li>`;
+    })
+    .join("")}</ol></section>
   <section><h2>Countries in this room</h2><div class="tbl"><div class="tr head"><span>#</span><span>Country</span><span class="r">Real / all</span><span class="r hide">Hardest cleared</span></div>
     ${countries
       .map((c, i) => [c, i])
@@ -2333,6 +2388,16 @@
         stopAuto();
       })
     ); // reading, checking or sharing pauses the countdown
+    if (window.IntersectionObserver) {
+      // reading through the answers pauses it too
+      const seen = new IntersectionObserver((e) => {
+        if (!e.some((x) => x.isIntersecting)) return;
+        seen.disconnect();
+        if (G) G.paused = true;
+        stopAuto();
+      });
+      seen.observe(app.querySelector(".qs"));
+    }
     autoNext(top ? 60 : 15, top ? "You made the 1%" : "Game over", "Pause");
     resultPicture(reached, place, N)
       .then((file) => {

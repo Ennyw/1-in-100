@@ -39,7 +39,9 @@ async function randomNumber(round) {
     const answer = await fetch(`https://api.drand.sh/${DRAND.chain}/public/${round}`, {
       signal: AbortSignal.timeout(4000),
     });
-    return (await answer.json()).randomness;
+    const { randomness } = await answer.json();
+    if (!/^[0-9a-f]{64}$/.test(randomness)) throw new Error("not a random number");
+    return randomness;
   } catch {
     return randomBytes(32).toString("hex");
   }
@@ -93,10 +95,10 @@ async function sendFile(path, response) {
 }
 
 createServer(async (request, response) => {
-  const { pathname } = new URL(request.url, "http://local");
   const send = (status, value) =>
     response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
   try {
+    const { pathname } = new URL(request.url, "http://local"); // inside the try: a nonsense address must not stop the game
     if (request.method === "GET") return await sendFile(pathname, response);
     if (request.method !== "POST") return send(405, { message: "method not allowed" });
     if (pathname === "/functions/v1/wp-seed") return send(200, await roomStarter(await body(request)));

@@ -1953,3 +1953,53 @@ a.go {
     display: none;
   }
 }
+.qs {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+}
+.qs li {
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.qs .ql {
+  flex: none;
+  width: 3em;
+  font-weight: 800;
+  color: var(--soft);
+}
+.qs p {
+  margin: 4px 0 0;
+}
+.qs .fl {
+  display: block;
+  width: 48px;
+  margin-top: 6px;
+}
+.qs .qy {
+  color: var(--ok);
+}
+.qs .qn {
+  color: var(--bad);
+}
+/* short phones: the question and all four answers have to fit, so everything else makes room */
+@media (max-width: 760px) and (max-height: 700px) {
+  .duel.ask .who,
+  .duel.ask .vs,
+  .duel.ask .lvl small {
+    display: none;
+  }
+  .duel.ask > .hole {
+    min-height: 64px;
+  }
+  .qbox h3 {
+    font-size: 20px;
+  }
+}
+@media (max-width: 760px) and (max-height: 600px) {
+  .duel.ask > .hole {
+    display: none;
+  }
+}

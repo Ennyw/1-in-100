@@ -172,3 +172,66 @@ test("only the screen that made the party can stop a game, and everyone goes bac
   assert.equal((await act("start")).ok, true);
   assert.equal((await player("Nana")).l, 3);
 });
+
+test("a stranger can't run a party that nobody has joined yet", async () => {
+  const empty = (await g.call("wp_party_create", { p_token: g.token("tv"), p_pack: "xmas" })).code;
+  const by = (who) => g.call("wp_party_act", { p_code: empty, p_token: g.token(who), p_act: "pack", p_pack: "world" });
+  assert.equal((await by("stranger")).ok, false);
+  assert.equal((await by("tv")).ok, true);
+});
+
+test("answering wrong and then leaving still costs a life", async () => {
+  await act("start");
+  await setClock(-1, 19);
+  const { k } = await view(),
+    right = Number(await rightAnswer());
+  await g.call("wp_party_answer", { p_player: people.Leo, p_token: g.token("Leo"), p_k: k, p_pick: (right + 1) % 4 });
+  await act("leave", "Leo");
+  await setClock(-25, -5);
+  await view();
+  assert.equal((await player("Leo")).l, 2);
+});
+
+test("nobody can become an under-10 in the middle of a game", async () => {
+  const rejoin = () => g.call("wp_party_join", { p_code: code, p_token: g.token("Nana"), p_nick: "Nana", p_kid: true });
+  await act("start");
+  await setClock(-1, 19);
+  await rejoin();
+  assert.equal((await view("Nana")).hide, undefined);
+  await act("stop");
+  await rejoin();
+  await act("start");
+  await setClock(-1, 19);
+  assert.equal((await view("Nana")).hide.length, 2);
+});
+
+test("only the screen that made the party can take someone off the list, and only between games", async () => {
+  const leo = String((await player("Leo")).n),
+    kick = (by) => act("kick", by, { p_pack: leo });
+  assert.equal((await kick("Nana")).ok, false);
+  assert.equal((await kick("stranger")).ok, false);
+  await act("start");
+  assert.equal((await kick("tv")).ok, false, "not during a game");
+  await act("stop");
+  assert.equal((await kick("tv")).ok, true);
+  assert.equal(await player("Leo"), undefined);
+  assert.equal((await act("kick", "tv", { p_pack: "x; drop" })).ok, false);
+  await g.call("wp_party_join", { p_code: code, p_token: g.token("new phone"), p_nick: "Leo" }); // the name is free again
+});
+
+test("a party still being played after a day isn't cleared away", async () => {
+  await act("start");
+  await g.db.query("update wp_parties set created_at = created_at - interval '2 days' where code = $1", [code]);
+  await g.call("wp_party_create", { p_token: g.token("other tv"), p_pack: "xmas" });
+  assert.notEqual((await view()).phase, "none");
+  await setClock(-90000, -90000);
+  await g.call("wp_party_create", { p_token: g.token("other tv"), p_pack: "xmas" });
+  assert.equal((await view()).phase, "none");
+});
+
+test("the rules can be updated on a database that already has games in it", async () => {
+  await g.db.exec(g.files["secret/update.sql"]);
+  await g.db.exec("set check_function_bodies = on");
+  assert.equal((await view()).phase, "lobby");
+  await assert.rejects(g.call("wp_party_deal", { p_id: 1 }), /permission denied/);
+});

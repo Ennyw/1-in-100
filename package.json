@@ -21,6 +21,7 @@
   "devDependencies": {
     "acorn": "^8.14.0",
     "jsqr": "^1.4.0",
+    "playwright-core": "^1.66.1",
     "prettier": "^3.4.0"
   }
 }

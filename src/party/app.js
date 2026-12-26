@@ -63,17 +63,40 @@
     now = function () {
       return Date.now() + off;
     };
+  // On bad wifi a request can hang for minutes, and the game would hang with it. Give up after 6 seconds and ask again.
+  function soon(p) {
+    var t;
+    return Promise.race([
+      p,
+      new Promise(function (_, no) {
+        t = setTimeout(function () {
+          no(new Error("The server is taking too long. Try again."));
+        }, 6000);
+      }),
+    ]).then(
+      function (v) {
+        clearTimeout(t);
+        return v;
+      },
+      function (e) {
+        clearTimeout(t);
+        throw e;
+      }
+    );
+  }
   async function api(fn, args) {
     var t0 = Date.now(),
-      r = await fetch(API + "/rest/v1/rpc/" + fn, {
-        method: "POST",
-        headers: { apikey: KEY, "Content-Type": "application/json" },
-        body: JSON.stringify(args),
-      }),
+      r = await soon(
+        fetch(API + "/rest/v1/rpc/" + fn, {
+          method: "POST",
+          headers: { apikey: KEY, "Content-Type": "application/json" },
+          body: JSON.stringify(args),
+        })
+      ),
       t1 = Date.now(),
       j = null;
     try {
-      j = await r.json();
+      j = await soon(r.json());
     } catch (e) {}
     if (!r.ok) throw new Error((j && j.message) || "The server didn’t answer. Try again.");
     if (j && j.now && t1 - t0 < 1500) off = Date.parse(j.now) - (t0 + t1) / 2;
@@ -599,9 +622,22 @@
       "</span>"
     );
   };
+  // whoever made the party can take someone off the list: a phone that died, a name nobody wants on the TV
   var chips = function () {
     return live()
       .map(function (p) {
+        if ((TV || st.host === S.code) && !p.me)
+          return (
+            '<button class="chip" data-kick="' +
+            p.n +
+            '" aria-label="' +
+            esc(p.nm) +
+            '. Press to remove">' +
+            av(p) +
+            " " +
+            esc(p.nm) +
+            "</button>"
+          );
         return '<span class="chip">' + av(p) + " " + esc(p.nm) + "</span>";
       })
       .join("");
@@ -753,7 +789,16 @@
   app.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("button") : null;
     if (!b || b.disabled) return;
-    if (b.dataset.pack) act("pack", b.dataset.pack);
+    if (b.dataset.kick) {
+      if (b.dataset.sure) act("kick", b.dataset.kick);
+      else {
+        b.dataset.sure = 1; // two presses here too
+        b.textContent = "Remove " + b.textContent.trim() + "?";
+        setTimeout(function () {
+          if ($("ch")) $("ch").dataset.h = ""; // changed your mind: the name comes back
+        }, 4000);
+      }
+    } else if (b.dataset.pack) act("pack", b.dataset.pack);
     else if (b.dataset.act === "stop" && !b.dataset.sure) {
       b.dataset.sure = 1; // ending a game takes two presses
       b.textContent = "Press again to end it";
@@ -781,6 +826,14 @@
   var WAS = {},
     DEAD = [];
   function draw() {
+    if (!TV && !me()) {
+      // taken off the list, or left on another tab. Forget the seat, so the form isn't redrawn while they type
+      var c = st.code;
+      delete st.code;
+      delete st.player;
+      save();
+      return joinForm("You’re not in this party any more. You can join again.", c);
+    }
     if (S.phase === "ask" || S.phase === "ready")
       S.players.forEach(function (x) {
         WAS[x.n] = x.l;
@@ -807,9 +860,25 @@
       var was = drawn.split(",")[0];
       drawn = key;
       (TV ? drawTV : drawPhone)(was);
+      if (!TV) say();
     }
     update();
   }
+  // for people who listen to the page: say what has just changed
+  function say() {
+    var p = S.phase,
+      m = me();
+    if (p === "ask") $("say").textContent = "Question " + (S.k + 1) + ". " + S.q;
+    else if (p === "done") $("say").textContent = "The quiz is over. You scored " + m.s + ".";
+  }
+  // on a laptop, A to D or 1 to 4 pick an answer
+  document.addEventListener("keydown", function (e) {
+    if (TV || !e.key || !S || S.phase !== "ask" || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    var i = "abcd".indexOf(e.key.toLowerCase());
+    if (i < 0 || e.key.length > 1) i = "1234".indexOf(e.key);
+    var b = app.querySelectorAll(".opt")[i];
+    if (b && !b.disabled) b.click();
+  });
   function drawTV(was) {
     var p = S.phase,
       l = ranked();
@@ -1008,7 +1077,6 @@
       l = ranked(),
       solo = st.host === S.code;
     if (solo) globe();
-    if (p !== "none" && !m) return joinForm("");
     var mine =
         m &&
         l.filter(function (x) {
@@ -1112,6 +1180,12 @@
           });
           $("sta").textContent = "Locked in. Waiting for everyone…";
         };
+        var unmark = function () {
+          Array.prototype.forEach.call(bs, function (b) {
+            b.disabled = b.classList.contains("gone");
+            b.classList.remove("mine", "dim");
+          });
+        };
         (S.hide || []).forEach(function (i) {
           bs[i].disabled = true;
           bs[i].className += " gone";
@@ -1121,16 +1195,23 @@
           b.onclick = async function () {
             var k = S.k;
             mark(i);
+            $("sta").textContent = "Sending…";
             try {
               if (navigator.vibrate) navigator.vibrate(20);
             } catch (e) {}
             for (var t = 0; t < 3; t++)
               try {
                 var r = await api("wp_party_answer", { p_player: st.player, p_token: st.token, p_k: k, p_pick: i });
-                if (!r.ok && r.why === "closed" && $("sta")) $("sta").textContent = "Too late, time was up.";
+                if (S && S.k === k && S.phase === "ask" && $("sta"))
+                  $("sta").textContent =
+                    !r.ok && r.why === "closed" ? "Too late, time was up." : "Locked in. Waiting for everyone…";
                 break;
               } catch (e) {
-                if (t === 2 && $("sta")) $("sta").textContent = "That didn’t reach the server. Check your connection.";
+                if (!S || S.k !== k || S.phase !== "ask" || !$("sta")) break;
+                if (t === 2) {
+                  unmark();
+                  $("sta").textContent = "That didn’t reach the server. Tap your answer again.";
+                }
                 await new Promise(function (z) {
                   setTimeout(z, 500);
                 });
@@ -1191,6 +1272,7 @@
         } else show();
       }
       function feel() {
+        $("say").textContent = (good ? "Right." : had ? "Wrong." : "Too slow.") + " The answer was " + S.answer + ".";
         try {
           if (navigator.vibrate) navigator.vibrate(good ? [30, 60, 30] : 20);
         } catch (e) {}
@@ -1292,6 +1374,7 @@
     try {
       var s = await api("wp_party", { p_code: st.code, p_player: st.player || null });
       fails = 0;
+      $("net").hidden = true;
       if (s.phase === "none") {
         S = null;
         if (TV) {
@@ -1317,6 +1400,10 @@
       }
     } catch (e) {
       fails++;
+      if (fails > 1) {
+        $("net").textContent = "Lost the connection. Trying again…";
+        $("net").hidden = false;
+      }
     }
     polling = false;
     clearTimeout(timer);
@@ -1365,11 +1452,11 @@
     history.replaceState(null, "", location.pathname); // don't walk straight back in through the link
     joinForm("");
   }
-  function joinForm(msg) {
+  function joinForm(msg, code) {
     drawn = "";
     var fresh = /[?&]new\b/.test(location.search) && !msg; // came here to start a game on this phone, not to join one
     var scanned = !msg && (/[?&]c=([A-Za-z]{4})/.exec(location.search) || [])[1], // the TV's code came with the link
-      c = scanned || (msg ? "" : st.code) || "";
+      c = scanned || code || (msg ? "" : st.code) || "";
     S = null;
     if (!st.player) delete st.code;
     clearTimeout(timer);

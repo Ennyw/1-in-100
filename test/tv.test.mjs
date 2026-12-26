@@ -21,7 +21,7 @@ async function openTv(remembered) {
   const timers = [];
   const page = {
     document: Object.assign(element(), {
-      getElementById: (id) => (id === "app" ? app : id === "snow" ? element() : null),
+      getElementById: (id) => (id === "app" ? app : ["snow", "net", "say"].includes(id) ? element() : null),
       visibilityState: "visible",
     }),
     location: { origin: "https://example.test", search: "", pathname: "/tv" },
