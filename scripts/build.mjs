@@ -35,10 +35,33 @@ export function checkQuestions({ questions, party }) {
     ids.add(key);
     if (q.look && !sculptures.has(q.look.split("|")[0]))
       throw new Error(`${key} wants a sculpture that doesn't exist: ${q.look}`);
-    if (q.options.length !== 4 || new Set(q.options).size !== 4) throw new Error(`${key} needs four different options`);
+    if (!q.text?.trim()) throw new Error(`${key} has no question text`);
+    if (q.options?.length !== 4 || new Set(q.options.map((o) => String(o).trim().toLowerCase())).size !== 4)
+      throw new Error(`${key} needs four different options`);
+    if (q.options.some((o) => typeof o !== "string" || !o.trim()))
+      throw new Error(`${key} has an option that isn't text`);
+    if (q.kind === "tune" && !/^\d+\|[A-G][#b]?[2-6]:[\d.]+( [A-G][#b]?[2-6]:[\d.]+)*$/.test(q.spec?.[1] ?? ""))
+      throw new Error(`${key} has a tune that can't be played`);
   }
   for (const level of LEVELS)
     if (!questions.some((q) => q.level === level)) throw new Error(`no question at the ${level}% level`);
+  // A party deals ten questions (see wp_party_deal). Too few at any step and the game would start without them.
+  const count = (pack, level, plain) =>
+    party.filter((q) => q.pack === pack && q.level === level && (q.kind === "q") === plain).length;
+  for (const level of LEVELS.filter((l) => l !== 1))
+    if (!count("world", level, true) && !count("world", level, false))
+      throw new Error(`the world party has no question at the ${level}% level`);
+  for (const level of [90, 70, 30])
+    if (!count("xmas", level, true) || !count("xmas", level, false))
+      throw new Error(`the Christmas party needs a question and a tune or drawing at the ${level}% level`);
+  for (const level of [50, 10])
+    if (count("xmas", level, true) < 2 || count("xmas", level, false))
+      throw new Error(
+        `the Christmas party needs two plain questions, and no tunes or drawings, at the ${level}% level`
+      );
+  for (const q of party)
+    if (!(q.pack === "xmas" ? [90, 70, 50, 30, 10] : LEVELS.slice(0, -1)).includes(q.level))
+      throw new Error(`party ${q.id} is at ${q.level}%, a level its game never uses`);
 }
 
 /** Each question gets a random salt, made once and kept, so the public fingerprints stay the same between builds. */
@@ -111,10 +134,16 @@ export function build({
   };
 
   const files = {
-    "dist/index.html": page("home", { "/*SHARED*/": plan, __SEAL__: seal, __BANK__: bank }),
+    "dist/index.html": page("home", {
+      "/*SHARED*/": plan + read("src/shared/sha256.js"),
+      __SEAL__: seal,
+      __BANK__: bank,
+    }),
     "dist/globe.js": globe,
     "dist/bank.json": bank,
     "secret/seed.sql": seedSql(data, salts, world),
+    // the rules without the tables: safe to run on a database that already has games in it
+    "secret/update.sql": read("db/schema.sql").split(/^(?=-- -+ functions -+$)/m)[1],
     "secret/room-starter.ts": fill(read("src/room-starter/index.ts"), {
       "/*SHARED*/": plan,
       "/*ROWS*/": read("src/shared/room-rows.js"),

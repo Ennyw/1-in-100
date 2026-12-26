@@ -73,6 +73,8 @@ flowchart LR
 
 **The database is the referee.** The rules live in [`db/schema.sql`](db/schema.sql). A browser can't read a single table. It can only call a short list of functions, and those decide what it may know and when. The right answer leaves the server once the question has closed, never before. Looking inside the web page won't help you.
 
+What it can't stop is someone looking things up. The questions (not the answers) are public so that games can be checked, and an answer is public once its game is over, so a patient person could collect them. New questions are the cure for that.
+
 **One clock.** Phones disagree about the time, so the server's clock decides when a question opens and closes and how fast you were.
 
 **You can check it wasn't rigged.** Every answer in the online game has a fingerprint (a salted SHA-256 hash) that is public before anyone plays. After a game, the page shows the answer and its salt, and your own browser checks they match. The questions are picked by a public random number from [drand](https://drand.love) that nobody can know in advance.
@@ -103,7 +105,7 @@ There's no framework. The pages are plain JavaScript with no libraries to downlo
 npm test
 ```
 
-The tests run the real database rules inside Node (using [PGlite](https://pglite.dev), which is Postgres compiled to run anywhere), so they check the same SQL that runs live. They play whole games and also try to cheat: answering twice, answering for someone else, reading the tables, stopping someone else's party, hunting for the answers in the public files. GitHub runs them on every push.
+The tests run the real database rules inside Node (using [PGlite](https://pglite.dev), which is Postgres compiled to run anywhere), so they check the same SQL that runs live. They play whole games and also try to cheat: answering twice, answering for someone else, reading the tables, stopping someone else's party, hunting for the answers in the public files. Others play in a real browser: a TV with two phones, a small screen, and wifi that drops at the worst moment. Those need Chrome (or set `CHROME_PATH` to another Chromium) and are skipped without it. GitHub runs them all on every push.
 
 ## Put your own copy online
 
@@ -115,6 +117,8 @@ It fits in the free plans of [Supabase](https://supabase.com) and [Vercel](https
 4. Deploy `secret/room-starter.ts` as an edge function named `wp-seed`, with "Verify JWT" switched off. It's safe to be open: it only ever sets up a room once, at that room's start time.
 5. Deploy the `dist` folder: `npx vercel deploy dist --prod`
 
+**Changed the rules?** Build again and run `secret/update.sql`. It replaces the rules and leaves the games and players alone. Do this before deploying new pages.
+
 Changed the questions? Build again and redo steps 3 to 5 together. The room starter refuses to work if the public questions don't match the ones it was built with.
 
 ## What I'd do next
@@ -123,7 +127,6 @@ Changed the questions? Build again and redo steps 3 to 5 together. The room star
 - **Use real results to set the levels.** "90%" and "1%" are starting guesses. The first few players got every "20%" question right, so the levels were redone once already. With more games the numbers can come from what people really get right.
 - **Send updates instead of asking.** Screens ask the server what's new every few seconds or faster. That's simple and survives bad Wi-Fi, but a live connection would be lighter with a lot of players.
 - **Split up the biggest files.** `src/home/app.js` does too much.
-- **Test pages in real browsers automatically.** The rules are well covered. How the pages look is still checked by hand.
 - **More packs.** Birthdays, football, decades.
 
 ## Good to know

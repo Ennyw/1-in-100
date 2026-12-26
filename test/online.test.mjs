@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { newGame } from "./helpers.mjs";
 
 let g, room, amy, ben;
+const REAL_NAMES = [
+  "Yoshitaka",
+  "Harshita",
+  "Akshit",
+  "Fukuda",
+  "Siriporn",
+  "Milford",
+  "Scunthorpe",
+  "Badminton Bob",
+  "Atwater",
+];
+/** The front page checks names as you type, with its own copy of the rules. */
+const pageCheck = (() => {
+  const code = readFileSync(new URL("../src/home/app.js", import.meta.url), "utf8");
+  return new Function(
+    `${code.slice(code.indexOf("const NSUB"), code.indexOf("const D0 = new Date()"))}; return nameErr`
+  )();
+})();
 const RANDOM = {
   round: 1,
   randomness: "00",
@@ -73,7 +92,11 @@ test("answers count only while the question is open, and only once", async () =>
 
 test("trying again doesn't tell you whether you were right", async () => {
   const again = (who, name) => g.call("wp_answer", { p_player: who.player, p_token: g.token(name), p_k: 0, p_pick: 0 });
-  assert.deepEqual(await again(amy, "amy"), await again(ben, "ben")); // Amy was right, Ben was wrong
+  const [a, b] = [await again(amy, "amy"), await again(ben, "ben")]; // Amy was right, Ben was wrong
+  assert.deepEqual([a.ok, a.why, Object.keys(a).sort()], [b.ok, b.why, Object.keys(b).sort()]);
+  // each is told their own first pick, not the second one, and nothing about whether it was right
+  const right = await rightAnswer(0);
+  assert.deepEqual([a.pick, b.pick], [right, (right + 1) % 4]);
 });
 
 test("nobody can answer for someone else", async () => {
@@ -125,8 +148,23 @@ test("the final table is right, and bots never count for a country", async () =>
 
 test("names: normal ones pass, rude ones and disguised rude ones don't", async () => {
   const check = (name) => g.one("select wp_name_check($1) as name", [name]);
-  for (const ok of ["Dickens", "José", "Nigeria Fan", "Therapist Tom", "日本 Tiger", "Cassie"])
+  for (const ok of ["Dickens", "José", "Nigeria Fan", "Therapist Tom", "日本 Tiger", "Cassie", ...REAL_NAMES]) {
     assert.equal((await check(ok)).name, ok);
-  for (const bad of ["sh1t", "b1tch", "f_u_c_k", "admin", "x", "hi.com", "12345"])
+    assert.equal(pageCheck(ok), "", `the page and the server agree about ${ok}`);
+  }
+  for (const bad of [
+    "sh1t",
+    "b1tch",
+    "f_u_c_k",
+    "admin",
+    "x",
+    "hi.com",
+    "12345",
+    "yo shit",
+    "Fukuda shit",
+    "bullshit",
+  ]) {
     await assert.rejects(check(bad), undefined, bad);
+    assert.notEqual(pageCheck(bad), "", `the page and the server agree about ${bad}`);
+  }
 });

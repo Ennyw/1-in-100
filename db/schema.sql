@@ -240,9 +240,11 @@ begin
   select * into rm from wp_rooms where id = pl.room_id;
   if rm.seed is null then return jsonb_build_object('ok', false, 'why', 'not started'); end if;
   op := wp_open(rm.starts_at, p_k);
-  if n < op or n > op + interval '13 seconds' then return jsonb_build_object('ok', false, 'why', 'closed'); end if;
   -- checked first, so a second try gets the same reply whether the first was right or wrong
-  if exists (select 1 from wp_answers where player_id = p_player and k = p_k) then return jsonb_build_object('ok', false, 'why', 'already'); end if;
+  -- (it does repeat your own first pick, so a phone that lost the reply on bad wifi can catch up)
+  if exists (select 1 from wp_answers where player_id = p_player and k = p_k) then
+    return jsonb_build_object('ok', false, 'why', 'already', 'pick', (select pick from wp_answers where player_id = p_player and k = p_k), 'ms', (select a.ms from wp_answers a where a.player_id = p_player and a.k = p_k)); end if;
+  if n < op or n > op + interval '13 seconds' then return jsonb_build_object('ok', false, 'why', 'closed'); end if;
   if pl.cleared <> p_k then return jsonb_build_object('ok', false, 'why', 'out'); end if;
   el := least(12000, greatest(0, floor(extract(epoch from (n - op)) * 1000)::int));
   insert into wp_answers (player_id, k, pick, ms) values (p_player, p_k, p_pick, el) on conflict do nothing;
@@ -450,7 +452,8 @@ begin
   m := translate(lower(s), 'àáâäãåāèéêëēìíîïīòóôöõøōùúûüūñçýÿ', 'aaaaaaaeeeeeiiiiiooooooouuuuuncyy');
   m := translate(m, 'аеорсухікмтвнз', 'aeopcyxikmtbh3');
   m := translate(m, '0134578', 'oieastb');
-  j := regexp_replace(m, '[^a-z]', '', 'g');
+  -- real names and places that happen to contain a rude word: Yoshitaka, Harshita, Fukuda, Milford, Scunthorpe...
+  j := regexp_replace(regexp_replace(m, '\m(scunthorpe|penistone|lightwater|badminton|milford|atwater|saltwater|sweetwater|nightwatch|shittu|kunta|harshit|akshit|lakshit|rakshit|dikshit|dixshit|yoshit|toshit|hoshit|hitoshit|takeshit|matsushit|yamashit|kinoshit|morishit|miyashit|fukud|fukui|fukum|fukun|fukuo|fukush|fukuy|fukaz|fukas|siriporn|somporn|supaporn|pornthip|pornchai|pornpim)', ' ', 'g'), '[^a-z]', '', 'g');
   c := regexp_replace(j, '(.)\1+', '\1', 'g');
   foreach t in array sub loop
     if position(t in j) > 0 or (t = regexp_replace(t, '(.)\1+', '\1', 'g') and position(t in c) > 0) then
@@ -502,6 +505,7 @@ CREATE OR REPLACE FUNCTION wp_nm(p wp_players)
  RETURNS jsonb
  LANGUAGE sql
  IMMUTABLE
+ SET search_path TO 'public'
 AS $function$
   select case when p.nick is not null then to_jsonb(p.nick) else jsonb_build_array(p.name_a, p.name_b) end $function$;
 
@@ -551,7 +555,7 @@ begin
   ip := trim(split_part(coalesce(hd->>'cf-connecting-ip', hd->>'x-real-ip', hd->>'x-forwarded-for', ''), ',', 1));
   if ip <> '' then ih := wp_hash(ip || '|' || (select v from wp_secret where k = 'ip_salt'));
     if (select count(*) from wp_parties where ip_hash = ih and created_at > clock_timestamp() - interval '1 hour') >= 40 then raise exception 'Too many parties from this connection. Try again in an hour.'; end if; end if;
-  delete from wp_parties where created_at < clock_timestamp() - interval '1 day';
+  delete from wp_parties where created_at < clock_timestamp() - interval '1 day' and coalesce(closes, created_at) < clock_timestamp() - interval '3 hours'; -- never one that is still being played
   for i in 1..30 loop
     c := (select string_agg(substr(a, 1 + floor(random() * 20)::int, 1), '') from generate_series(1, 4));
     insert into wp_parties (code, host_hash, ip_hash, pack) values (c, wp_hash(p_token), ih, p_pack) on conflict (code) do nothing;
@@ -599,7 +603,8 @@ begin
   if not found then raise exception 'no such party'; end if;
   select * into me from wp_party_players where party_id = g.id and token_hash = th;
   if p_act = 'leave' then update wp_party_players set gone = true where id = me.id; return jsonb_build_object('ok', true); end if;
-  if g.host_hash <> th and me.id is distinct from (select id from wp_party_players where party_id = g.id and not gone order by n limit 1) then return jsonb_build_object('ok', false, 'why', 'not the leader'); end if;
+  -- (me.id is null for a stranger, and so is the leader of an empty party, so check that there is a me at all)
+  if g.host_hash <> th and (me.id is null or me.id is distinct from (select id from wp_party_players where party_id = g.id and not gone order by n limit 1)) then return jsonb_build_object('ok', false, 'why', 'not the leader'); end if;
   if p_act = 'pack' and p_pack in ('xmas','world') and (g.k is null or g.k > 9) then update wp_parties set pack = p_pack where id = g.id;
   elsif p_act = 'start' and (g.k is null or g.k > 9) then
     if not exists (select 1 from wp_party_players where party_id = g.id and not gone) then return jsonb_build_object('ok', false, 'why', 'nobody has joined yet'); end if;
@@ -608,6 +613,7 @@ begin
     perform wp_party_settle(g.id);
     update wp_parties set k = g.k + 1, opens = n + interval '3.5 seconds', closes = n + interval '23.5 seconds' where id = g.id;
   elsif p_act = 'stop' and g.k between 0 and 9 and g.host_hash = th then update wp_parties set k = null where id = g.id; -- back to the lobby
+  elsif p_act = 'kick' and (g.k is null or g.k > 9) and g.host_hash = th and p_pack ~ '^\d{1,6}$' then delete from wp_party_players where party_id = g.id and n = p_pack::int; -- p_pack says which player
   else return jsonb_build_object('ok', false, 'why', 'not now'); end if;
   return jsonb_build_object('ok', true);
 end $function$;
@@ -689,10 +695,11 @@ begin
   select * into g from wp_parties where code = upper(btrim(p_code)) for update;
   if not found then raise exception 'No party with that code. Check the TV and try again.'; end if;
   if exists (select 1 from wp_party_players where party_id = g.id and lower(nick) = lower(nk) and token_hash <> th) then raise exception 'Someone already has that name. Pick another.'; end if;
-  update wp_party_players set nick = nk, gone = false, kid = coalesce(p_kid, false) where party_id = g.id and token_hash = th returning id into pid;
+  -- during a game "under 10" stays as it was: nobody gets to switch it on for one hard question
+  update wp_party_players set nick = nk, gone = false, kid = case when g.k between 0 and 9 then kid else coalesce(p_kid, false) end where party_id = g.id and token_hash = th returning id into pid;
   if pid is null then
     select coalesce(max(n), -1) + 1 into num from wp_party_players where party_id = g.id;
-    if num >= 40 then raise exception 'This party is full.'; end if;
+    if (select count(*) from wp_party_players where party_id = g.id) >= 40 then raise exception 'This party is full.'; end if;
     insert into wp_party_players (party_id, token_hash, nick, n, kid) values (g.id, th, nk, num, coalesce(p_kid, false)) returning id into pid;
   end if;
   return jsonb_build_object('player', pid, 'code', g.code, 'now', clock_timestamp());
@@ -712,7 +719,8 @@ begin
       lives = case when p.lives > 0 then p.lives - (not x.ok)::int when x.ok and p.run >= 1 then 1 else 0 end,
       back = p.back + (p.lives = 0 and x.ok and p.run >= 1)::int,
       run = case when not x.ok or (p.lives = 0 and p.run >= 1) then 0 else p.run + 1 end
-    from (select q.id, coalesce((select a.ok from wp_party_answers a where a.player_id = q.id and a.k = g.k), false) ok from wp_party_players q where q.party_id = g.id and not q.gone and q.joined_at <= g.opens) x
+    from (select q.id, coalesce((select a.ok from wp_party_answers a where a.player_id = q.id and a.k = g.k), false) ok from wp_party_players q where q.party_id = g.id and q.joined_at <= g.opens
+        and (not q.gone or exists (select 1 from wp_party_answers a where a.player_id = q.id and a.k = g.k))) x      -- answering wrong and then leaving still costs a life
     where p.id = x.id;
   update wp_parties set settled = g.k where id = g.id;
 end $function$;
