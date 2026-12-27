@@ -30,7 +30,7 @@ Then there's the version for people who want to prove something: 100 seats, 11 q
 
 Under-10s can have two wrong answers taken away. Nobody gets points for taking part.
 
-After a world game you can watch the whole room climb: a step for every question, and everyone stops where they went out. Save it as a video and send it to whoever you beat. It never shows a question or an answer.
+After a world game you can watch the whole room climb: a step for every question, and everyone stops where they went out. Save it as a video and send it to whoever you beat, sound and all. It never shows a question or an answer.
 
 ![The climb: 100 players on a mountain with a step for each question, one at the top](docs/climb.jpg)
 
