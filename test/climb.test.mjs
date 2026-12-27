@@ -38,10 +38,11 @@ test("it stops early when the whole room has gone out", () => {
 });
 
 const options = process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" };
+options.args = ["--autoplay-policy=no-user-gesture-required"];
 const browser = await chromium.launch(options).catch((error) => {
   if (process.env.CI) throw error;
 });
-test("a browser can draw it and save it as a video", { skip: !browser }, async (t) => {
+test("a browser can draw it and save it as a video with sound", { skip: !browser }, async (t) => {
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.setContent("<canvas id=c></canvas>");
@@ -50,11 +51,13 @@ test("a browser can draw it and save it as a video", { skip: !browser }, async (
       const show = climb(document.getElementById("c"), { all: [{ c: "Wales", out: 1, me: true }, { c: "Japan", out: 0 }], me: "Nan",
         place: "1st", levels: LV, colours: () => "#ff8800", rand: rngFrom("${seed}"), site: "example.test" });
       show.still();
-      const film = show.canRecord ? await show.record() : null;
-      return { size: film && film.size, name: film && film.name, seconds: show.length / 1000 };
+      const ac = new AudioContext(), film = show.canRecord ? await show.record(ac) : null;
+      const sound = film && await ac.decodeAudioData(await film.arrayBuffer()).then((a) => a.getChannelData(0).reduce((m, v) => Math.max(m, Math.abs(v)), 0), (e) => String(e));
+      return { sound, size: film && film.size, name: film && film.name, seconds: show.length / 1000 };
     })()`
   );
   assert.ok(got.seconds < 6, "two players who go out early don't take long to watch");
   assert.ok(got.size > 10_000, `a real video, not ${got.size} bytes`);
+  assert.ok(got.sound > 0.02, `you can hear it: ${got.sound}`);
   assert.match(got.name, /^1in100-climb\.(mp4|webm)$/);
 });

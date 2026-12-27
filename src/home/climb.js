@@ -251,40 +251,103 @@ function climb(canvas, { all, me, place, levels, colours, rand, site }) {
     g.globalAlpha = 1;
   }
 
-  let frame = 0;
-  const stop = () => cancelAnimationFrame(frame);
-  /** Plays it once. Resolves when it's over. */
-  const play = () =>
+  let frame = 0,
+    hush = null;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    if (hush) hush();
+    hush = null;
+  };
+  /** Plays it once, with sound if it's given somewhere to play it. Resolves when it's over. */
+  const play = (sound) =>
     new Promise((over) => {
       stop();
+      if (sound)
+        hush = climbSound(sound.ac, sound.out, { left, last, steps: N, me: people.find((p) => p.me), HEAD, ROUND });
       const from = performance.now();
       const tick = () => {
         const ms = performance.now() - from;
         draw(Math.min(ms, length));
         if (ms < length && canvas.isConnected) frame = requestAnimationFrame(tick);
-        else over(ms >= length);
+        else {
+          if (ms < length) stop();
+          over(ms >= length);
+        }
       };
       tick();
     });
-  const kind = () =>
+  const kind = (heard) =>
     window.MediaRecorder && canvas.captureStream
-      ? ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) =>
-          MediaRecorder.isTypeSupported(t)
-        )
+      ? [
+          `video/mp4;codecs=avc1.640028${heard ? ",mp4a.40.2" : ""}`,
+          `video/mp4;codecs=avc1.640028${heard ? ",opus" : ""}`,
+          "video/mp4",
+          `video/webm;codecs=vp9${heard ? ",opus" : ""}`,
+          "video/webm",
+        ].find((t) => MediaRecorder.isTypeSupported(t))
       : undefined;
   /** Plays it once while filming it. Resolves to a video file, or null if it was cut short. */
-  const record = async () => {
-    const type = kind(),
-      film = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 8e6 }),
+  const record = async (ac) => {
+    const type = kind(ac),
+      stream = canvas.captureStream(30),
+      mic = ac && ac.createMediaStreamDestination();
+    if (mic) mic.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+    const film = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 }),
       parts = [];
     film.ondataavailable = (e) => e.data.size && parts.push(e.data);
     const ended = new Promise((r) => (film.onstop = r));
     film.start();
-    const whole = await play();
+    const whole = await play(ac && { ac, out: [mic, ac.destination] });
     film.stop();
     await ended;
     const plain = type.split(";")[0];
     return whole ? new File(parts, `1in100-climb.${plain.slice(6)}`, { type: plain }) : null;
   };
   return { play, stop, draw, still: () => (stop(), draw(length)), length, canRecord: !!kind(), record };
+}
+
+/** The sound of the climb: every hop is a plucked note, a step higher each question, and thinner as the room empties.
+ *  Those who go out land with a thud. Returns a function that silences it. */
+function climbSound(ac, out, { left, last, steps, me, HEAD, ROUND }) {
+  const bus = ac.createGain(),
+    level = ac.createDynamicsCompressor(),
+    from = ac.currentTime + 0.03,
+    scale = [0, 2, 4, 7, 9]; // major pentatonic
+  bus.gain.value = 0.55;
+  bus.connect(level);
+  [].concat(out).forEach((o) => level.connect(o));
+  const note = (n, at, len, vol, type, drop) => {
+    const o = ac.createOscillator(),
+      g = ac.createGain(),
+      t = from + at / 1000,
+      f = 440 * Math.pow(2, (n - 69) / 12);
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (drop) o.frequency.exponentialRampToValueAtTime(f * drop, t + len);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g);
+    g.connect(bus);
+    o.start(t);
+    o.stop(t + len + 0.02);
+  };
+  const step = (k) => 55 + 12 * Math.floor(k / 5) + scale[k % 5];
+  for (let k = 0; k < last; k++) {
+    const at = HEAD + k * ROUND,
+      up = left[k + 1],
+      hops = Math.min(9, Math.ceil(up / 6)),
+      fell = left[k] - up;
+    for (let h = 0; h < hops; h++)
+      note(step(k) + (h % 3 ? 12 : 0), at + 70 + (h * 400) / hops, 0.34, 0.2 - h * 0.012, "triangle");
+    if (fell) note(43, at + 330, 0.3, Math.min(0.5, 0.16 + fell / 45), "sine", 0.45);
+    if (me && me.out === k) [67, 63, 60].forEach((n, i) => note(n, at + 150 + i * 150, 0.5, 0.2, "square"));
+  }
+  const end = HEAD + last * ROUND;
+  if (left[steps]) {
+    [0, 4, 7, 12].forEach((n, i) => note(67 + n, end + i * 95, 1.6 - i * 0.1, 0.24, "triangle"));
+    [43, 55, 62].forEach((n) => note(n, end + 380, 2, 0.2, "sine"));
+    if (me && me.out === steps) [84, 88, 91, 96].forEach((n, i) => note(n, end + 520 + i * 85, 0.9, 0.12, "triangle"));
+  } else [60, 55, 48].forEach((n, i) => note(n, end + i * 210, 0.9, 0.22, "triangle"));
+  return () => level.disconnect();
 }

@@ -2270,12 +2270,23 @@
       .then(() => !playing && cv.isConnected && show.still())
       .catch(() => {});
     let playing = false;
-    const run = async (film) => {
+    // Silent when it plays by itself. A tap on a button may make a noise.
+    let ears = null;
+    const listen = () => {
+      try {
+        ears = ears || new (window.AudioContext || window.webkitAudioContext)();
+        ears.resume();
+      } catch {
+        ears = null; // no sound here, the picture still works
+      }
+      return ears;
+    };
+    const run = async (film, ac) => {
       if (playing) return null;
       playing = true;
       $("clp").disabled = $("clv").disabled = true;
       try {
-        return await (film ? show.record() : show.play());
+        return await (film ? show.record(ac) : show.play(ac && { ac, out: ac.destination }));
       } finally {
         playing = false;
         if (cv.isConnected) $("clp").disabled = $("clv").disabled = false;
@@ -2294,7 +2305,7 @@
     }
     $("clp").onclick = () => {
       hold();
-      run();
+      run(false, listen());
     };
     if (!show.canRecord) return;
     $("clv").hidden = false;
@@ -2313,7 +2324,7 @@
       const say = (t) => cv.isConnected && ($("clm").textContent = t);
       say(`Filming it. Keep this page open for ${Math.ceil(show.length / 1000)} seconds.`);
       try {
-        film = await run(true);
+        film = await run(true, listen());
       } catch {}
       say(
         film
